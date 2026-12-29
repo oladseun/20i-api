@@ -1,13 +1,21 @@
-# Python
+# Python packaging & bytecode
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
 
 # Django
 *.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+staticfiles/
 
 # Environment variables
 .env
@@ -16,19 +24,4 @@ db.sqlite3-journal
 # IDEs
 .vscode/
 .idea/
-
-# Temp files
 *.tmp
-dump_full_response.py
-debug_endpoints.py
-inspect_package.py
-inspect_stackusers.py
-inspect_susers.py
-simulate_login.py
-test_all_tokens.py
-test_api.py
-test_endpoints.py
-test_reseller_users.py
-test_user_endpoint.py
-verify_django_env.py
-api_response_dump.json
