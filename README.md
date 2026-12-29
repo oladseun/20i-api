@@ -1,225 +1,129 @@
-# 20i Support Gatekeeper
+# `twentyi-gatekeeper` — Python SDK, CLI & Intercom Identity Bridge for 20i
 
-This application provides a secure way for your clients to authenticate using their 20i hosting email and access support services (like Intercom chat) without needing a separate login.
+[![CI](https://github.com/oladseun/20i-api/actions/workflows/ci.yml/badge.svg)](https://github.com/oladseun/20i-api/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-## Features
+**`twentyi-gatekeeper`** fills a persistent gap in the **20i Reseller Hosting** Python ecosystem: a lightweight, framework-agnostic **`twentyi` Python client & CLI** paired with a turnkey **passwordless OTP + Intercom Identity Verification (HMAC-SHA256) Support Gatekeeper**.
 
-- **Secure Login**: Verifies email against your 20i Reseller account.
-- **OTP Verification**: Sends a one-time code to the user's email for secure access.
-- **Intercom Integration**: Securely loads Intercom Messenger with user details (HMAC signature support).
-- **No Database**: Uses 20i API as the source of truth for user data.
+Hosting resellers on 20i frequently run external helpdesks (Intercom, custom support portals, FastAPI/Django microservices) where clients shouldn't have to maintain a separate support account—yet unverified support widgets allow anyone to spoof a customer's email address. This project solves both problems:
 
-## 🚀 How to Let Others Test It (Easy Deployment)
+1. **`twentyi` Python SDK & CLI (zero Django dependency):** Normalizes 20i's Base64 Bearer authentication quirk and inconsistent `/reseller/{id}/susers` payload variants (`contact` vs. `users` maps), provides salted HMAC email OTP challenges with TTL & brute-force lockout, and generates/verifies Intercom HMAC-SHA256 `user_hash` signatures.
+2. **Turnkey Django Support Gatekeeper (`gatekeeper/`):** A ready-to-deploy web portal where 20i Stack Users verify ownership of their hosting email via a 6-digit CSPRNG code and enter an authenticated Intercom Secure Mode dashboard with ticket history and ticket creation.
 
-To let a non-technical person test this, you can deploy it to **Render.com** (free tier).
+---
 
-### Quick Deployment Steps
+## Architecture
 
-1. **Push to GitHub** (Make sure your code is on GitHub first).
-2. Go to [Render.com](https://render.com) and sign up/login.
-3. Click **New +** -> **Web Service**.
-4. Connect your GitHub repository.
-5. Scroll down to **Environment Variables** and add:
-   - `TWENTYI_API_TOKEN`: Your base64 encoded API key.
-   - `INTERCOM_APP_ID`: Your Intercom App ID.
-   - `INTERCOM_SECRET_KEY`: Your Intercom Secret Key.
-   - `SECRET_KEY`: Generate a random string (e.g., `django-insecure-test-key`).
-   - `DEBUG`: `False`
-6. Click **Create Web Service**.
-
-Once deployed, Render will give you a URL (e.g., `https://gatekeeper-xyz.onrender.com`). Send that link to anyone, and they can test it!
-
-## Local Development
-
-If you are a developer:
-
-1. Clone the repo.
-2. `pip install -r requirements.txt`
-3. Create `.env` file with your keys.
-4. `python manage.py runserver`
-
-## Tech Stack
-
-- **Framework**: Django 4.2
-- **API Integration**: requests library for 20i API
-- **Security**: hmac and hashlib for Intercom Secure Mode
-- **Email**: Django email backend (console for development)
-
-## Installation
-
-### 1. Install Dependencies
-
-```bash
-pip install -r requirements.txt
+```
+Client Email ──► TwentyIClient.find_stack_user_by_email() ──► 20i Reseller API (/reseller/{id}/susers)
+                       │
+                       ▼ (verified StackUser)
+               OTPChallenge.issue()  ──► Salted HMAC-SHA256 digest stored in session (no plaintext OTP)
+                       │                 + 6-digit CSPRNG code emailed with TTL & 5-attempt lockout
+                       ▼
+         compute_intercom_user_hash() ──► Intercom Messenger Secure Mode (HMAC-SHA256) + IntercomBridge REST API
 ```
 
-### 2. Configure Environment Variables
+---
 
-Copy the example environment file and add your API keys:
+## 1. Using `twentyi` as a Standalone Python Library
 
-```bash
-copy .env.example .env
-```
-
-Edit `.env` and add your credentials:
-
-```env
-# 20i API Configuration
-TWENTYI_API_TOKEN=your_20i_bearer_token_here
-
-# Intercom Configuration
-INTERCOM_SECRET_KEY=your_intercom_secret_key_here
-INTERCOM_APP_ID=your_intercom_app_id_here
-
-# Django Configuration
-SECRET_KEY=your_django_secret_key_here
-DEBUG=True
-```
-
-**Where to get your API keys:**
-
-- **20i API Token**: Log into your 20i Reseller account → API Settings → Generate Bearer Token
-- **Intercom Secret Key**: Intercom Dashboard → Settings → Installation → Identity Verification → Secret Key
-- **Intercom App ID**: Intercom Dashboard → Settings → Installation → App ID
-- **Django Secret Key**: Generate one using: `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
-
-### 3. Run Database Migrations
+Install the core SDK (**zero external runtime dependencies** — uses Python's stdlib `urllib.request` by default and accepts any `requests.Session`-compatible transport) in any FastAPI, Flask, Django, or serverless Python project:
 
 ```bash
+pip install git+https://github.com/oladseun/20i-api.git
+```
+
+### Look Up 20i Stack Users & Packages
+
+```python
+from twentyi import TwentyIClient
+
+# Automatically Base64-encodes raw 20i General API Keys when auto_encode_raw_key=True
+client = TwentyIClient("your_raw_or_base64_20i_general_api_key", auto_encode_raw_key=True)
+
+user = client.find_stack_user_by_email("customer@yourdomain.com")
+if user:
+    print(user.id, user.full_name, user.company_name)
+
+for pkg in client.list_packages():
+    print(pkg.id, pkg.name, pkg.package_type_name)
+```
+
+### Salted CSPRNG OTP Challenges & Intercom HMAC Verification
+
+```python
+from twentyi import OTPChallenge, compute_intercom_user_hash
+
+# Issue a 6-digit OTP challenge (10-minute TTL, 5 max attempts, salted HMAC digest)
+plaintext_code, challenge = OTPChallenge.issue(digits=6, ttl_seconds=600, max_attempts=5)
+session_payload = challenge.to_dict()  # Safe to store in cookie/Redis/DB session (no plaintext OTP!)
+
+# Later, verify user submission in constant time:
+result = OTPChallenge.from_dict(session_payload).verify(user_submitted_code)
+if result.ok:
+    intercom_hash = compute_intercom_user_hash(INTERCOM_SECRET_KEY, user.id)
+```
+
+---
+
+## 2. Command-Line Interface (`twentyi`)
+
+20i requires your General API Key to be Base64-encoded as a Bearer token—a common source of `HTTP 401` errors. The bundled CLI handles key encoding, live Stack User lookups, package inspection, and Intercom HMAC testing:
+
+```bash
+# Encode a raw 20i General API Key into a Base64 Bearer token
+python -m twentyi encode-key "your_raw_20i_general_api_key"
+
+# Compute an Intercom Identity Verification HMAC-SHA256 hash for a Stack User ID
+python -m twentyi intercom-hmac --user-id 88412 --secret "$INTERCOM_SECRET_KEY"
+
+# Verify whether a customer email exists under your 20i Reseller account
+TWENTYI_API_TOKEN="..." python -m twentyi lookup-user --email "customer@yourdomain.com"
+
+# List hosting packages under your primary 20i Reseller account
+TWENTYI_API_TOKEN="..." python -m twentyi list-packages
+```
+
+---
+
+## 3. Running the Reference Django Support Gatekeeper
+
+### Local Quickstart
+
+```bash
+git clone https://github.com/oladseun/20i-api.git
+cd 20i-api
+pip install -e ".[django,dev]"
+cp .env.example .env
 python manage.py migrate
-```
-
-### 4. Start the Development Server
-
-```bash
 python manage.py runserver
 ```
 
-The application will be available at: `http://localhost:8000/`
+### Security Controls Built In
 
-## Usage
+- **Zero credential/OTP leakage:** Raw API keys, Bearer tokens, and OTP codes are never printed to stdout or application logs.
+- **Salted HMAC session storage:** Plaintext OTP codes are never persisted in Django sessions—only a per-challenge random salt and `HMAC-SHA256` digest.
+- **Constant-time verification & lockout:** Uses `hmac.compare_digest` with configurable `OTP_TTL_SECONDS` (default `600s`) and `OTP_MAX_ATTEMPTS` (default `5`) to prevent brute-force enumeration of short codes.
+- **Intercom Identity Verification:** Signs the 20i Stack User ID with `INTERCOM_SECRET_KEY` (`HMAC-SHA256`) so third parties cannot impersonate customers in Intercom Messenger.
 
-### 1. Login Flow
+---
 
-1. Navigate to `http://localhost:8000/`
-2. Enter your email address (must exist in your 20i Reseller account)
-3. Check your console/terminal for the 4-digit OTP code
-4. Enter the OTP code on the verification page
-5. Access your secure dashboard
+## Running Tests
 
-### 2. Dashboard
+```bash
+# Run standalone twentyi SDK & CLI unit tests (no Django required)
+python -m unittest discover -s tests -v
 
-Once logged in, you'll see:
-- Your user information (name, email, user ID)
-- Session status
-- Intercom chat widget (bottom-right corner)
-
-The Intercom widget will be authenticated with Secure Mode using your user ID and HMAC-SHA256 hash.
-
-### 3. Logout
-
-Click the "Logout" button in the header to clear your session and return to the login page.
-
-## File Structure
-
-```
-20i-api/
-├── manage.py                          # Django management script
-├── requirements.txt                   # Python dependencies
-├── .env.example                       # Environment variables template
-├── .gitignore                         # Git ignore file
-├── support_gatekeeper/               # Django project settings
-│   ├── __init__.py
-│   ├── settings.py                   # Main settings (API keys, email, etc.)
-│   ├── urls.py                       # Main URL routing
-│   ├── asgi.py
-│   └── wsgi.py
-└── gatekeeper/                       # Main application
-    ├── __init__.py
-    ├── apps.py
-    ├── admin.py
-    ├── models.py
-    ├── tests.py
-    ├── views.py                      # Login, OTP, Dashboard views
-    ├── urls.py                       # App URL routing
-    └── templates/
-        └── gatekeeper/
-            ├── login.html            # Email input form
-            ├── verify_otp.html       # OTP verification form
-            └── dashboard.html        # Dashboard with Intercom
+# Run Django Gatekeeper end-to-end integration tests
+python manage.py test -v 2
 ```
 
-## How It Works
+---
 
-### Step 1: Login View (Email Input)
+## Contributing & License
 
-1. User enters their email address
-2. System calls 20i API: `GET https://api.20i.com/reseller/stack-users`
-3. Searches for matching email in the response
-4. If found: generates 4-digit OTP, stores in session, sends via email
-5. If not found: shows error message
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
-### Step 2: OTP Verification
-
-1. User enters the 4-digit code from email
-2. System validates against session-stored OTP
-3. If correct: marks user as verified, stores user data in session
-4. Redirects to dashboard
-
-### Step 3: Dashboard (Intercom Secure Mode)
-
-1. Checks if user is verified (session check)
-2. Retrieves user data from session
-3. Generates HMAC-SHA256 hash: `hmac(secret_key, user_id)`
-4. Renders dashboard with Intercom widget
-5. Passes `user_hash` to Intercom for identity verification
-
-## Email Configuration
-
-### Development (Console Backend)
-
-By default, emails are printed to the console. Check your terminal to see the OTP code.
-
-### Production (SMTP)
-
-To use a real email service, update `support_gatekeeper/settings.py`:
-
-```python
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = 'smtp.gmail.com'
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
-EMAIL_HOST_USER = 'your-email@gmail.com'
-EMAIL_HOST_PASSWORD = 'your-app-password'
-```
-
-## Security Notes
-
-- ✅ OTP codes expire after 30 minutes (session timeout)
-- ✅ CSRF protection enabled on all forms
-- ✅ Intercom Secure Mode prevents user impersonation
-- ✅ Session-based authentication (no passwords stored)
-- ✅ HTTPS recommended for production
-
-## Troubleshooting
-
-### "No module named django"
-Run: `pip install -r requirements.txt`
-
-### "Error connecting to authentication service"
-- Check your `TWENTYI_API_TOKEN` in `.env`
-- Verify the token has permission to access stack-users endpoint
-- Check your internet connection
-
-### Intercom widget not appearing
-- Verify `INTERCOM_APP_ID` is correct in `.env`
-- Check browser console for JavaScript errors
-- Ensure Intercom account is active
-
-### OTP not received
-- Check the console/terminal output (development mode)
-- For production: verify email settings in `settings.py`
-
-## License
-
-MIT License - feel free to use this for your projects!
+Released under the [MIT License](LICENSE).
