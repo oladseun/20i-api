@@ -1,35 +1,34 @@
 """
-Convert 20i General API Key to Base64 Bearer Token
+CLI helper to encode a raw 20i General API Key into a Base64 Bearer token.
+
+Equivalent to running `python -m twentyi encode-key`.
 """
-import base64
+
+from __future__ import annotations
+
 import os
+import sys
+
 from dotenv import load_dotenv
 
-load_dotenv()
+from twentyi import encode_general_api_key
 
-# Get the general API key from .env
-general_api_key = os.getenv('TWENTYI_API_TOKEN', '')
 
-print("20i API Token Encoder")
-print("=" * 50)
-print(f"Your current token: {general_api_key}")
-print(f"Token length: {len(general_api_key)} characters")
-print()
+def main() -> int:
+    load_dotenv()
+    raw_key = sys.argv[1] if len(sys.argv) > 1 else os.getenv("TWENTYI_GENERAL_API_KEY", "") or os.getenv("TWENTYI_API_TOKEN", "")
+    if not raw_key.strip():
+        print(
+            "Usage: python encode_token.py <RAW_20I_GENERAL_API_KEY>\n"
+            "   or: set TWENTYI_GENERAL_API_KEY in your environment.",
+            file=sys.stderr,
+        )
+        return 1
 
-# Base64 encode the token
-encoded_token = base64.b64encode(general_api_key.encode('utf-8')).decode('utf-8')
+    encoded = encode_general_api_key(raw_key)
+    print(f"TWENTYI_API_TOKEN={encoded}")
+    return 0
 
-print("Base64 Encoded Token:")
-print(encoded_token)
-print()
-print(f"Encoded token length: {len(encoded_token)} characters")
-print()
-print("=" * 50)
-print("INSTRUCTIONS:")
-print("=" * 50)
-print("1. Copy the encoded token above")
-print("2. Open your .env file")
-print("3. Replace the TWENTYI_API_TOKEN value with the encoded token")
-print()
-print("Example:")
-print(f"TWENTYI_API_TOKEN={encoded_token}")
+
+if __name__ == "__main__":
+    raise SystemExit(main())
