@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "twentyi-gatekeeper"
+version = "0.2.0"
+description = "Framework-agnostic Python SDK, CLI, and Intercom Identity Verification Gatekeeper for the 20i Reseller Hosting API."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Oluwaseun Joseph Oladeji", email = "hello@oluwaseunoladeji.com" },
+]
+keywords = [
+    "20i",
+    "20i-api",
+    "hosting",
+    "reseller",
+    "intercom",
+    "hmac",
+    "otp",
+    "authentication",
+    "django",
+    "sdk",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = []
+
+[project.optional-dependencies]
+django = [
+    "django>=4.2,<6.0",
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+    "gunicorn>=21.2.0",
+    "whitenoise>=6.6.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.4.0",
+]
+
+[project.scripts]
+twentyi = "twentyi.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/oladseun/20i-api"
+Repository = "https://github.com/oladseun/20i-api"
+Issues = "https://github.com/oladseun/20i-api/issues"
+
+[tool.setuptools.packages.find]
+include = ["twentyi*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
